@@ -219,12 +219,13 @@ const App: React.FC = () => {
         style={{
           display: "flex",
           alignItems: "center",
+          flexWrap: "wrap",
           gap: 12,
           padding: 8,
           borderBottom: "1px solid #1e293b",
         }}
       >
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <input
             type="text"
             value={play?.meta.name ?? ""}

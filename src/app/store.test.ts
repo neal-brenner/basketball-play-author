@@ -167,4 +167,67 @@ describe("usePlayStore", () => {
     expect(state.currentBranchPath.length).toBe(2);
     expect(state.currentBranchPath[1]).toBe(firstChildId);
   });
+
+  it("applies defensive presets (2-3, 1-3-1, man) and clears defenders", () => {
+    const { initDefaultPlay, applyDefensePreset, setTokenPosition } = usePlayStore.getState();
+
+    initDefaultPlay("Defense Test");
+    applyDefensePreset("2-3");
+
+    let state = usePlayStore.getState();
+    expect(state.defensePreset).toBe("2-3");
+    expect(state.play?.tokens).toHaveLength(10);
+    const frame23 = currentFrameOf(state);
+    expect(frame23?.tokens.X1).toBeDefined();
+    expect(frame23?.tokens.X5).toBeDefined();
+    const x1Before = frame23?.tokens.X1?.x;
+
+    // Switching to 1-3-1 repositions defenders
+    applyDefensePreset("1-3-1");
+    state = usePlayStore.getState();
+    expect(state.defensePreset).toBe("1-3-1");
+    expect(currentFrameOf(state)?.tokens.X1?.x).not.toBe(x1Before);
+
+    // Man-to-man places defenders near offensive players
+    applyDefensePreset("man");
+    state = usePlayStore.getState();
+    expect(state.defensePreset).toBe("man");
+    expect(currentFrameOf(state)?.tokens.X1).toBeDefined();
+
+    // Defenders can be moved manually
+    setTokenPosition("X1", { x: 420, y: 310 });
+    state = usePlayStore.getState();
+    expect(currentFrameOf(state)?.tokens.X1).toEqual({ x: 420, y: 310 });
+
+    // Clearing removes all defenders
+    applyDefensePreset("none");
+    state = usePlayStore.getState();
+    expect(state.defensePreset).toBe("none");
+    expect(state.play?.tokens).toHaveLength(5);
+    expect(currentFrameOf(state)?.tokens.X1).toBeUndefined();
+  });
+
+  it("supports adding and removing individual defenders", () => {
+    const { initDefaultPlay, addDefender, removeDefender, advanceFrame } = usePlayStore.getState();
+
+    initDefaultPlay("Single Defender Test");
+    const firstId = addDefender();
+    const secondId = addDefender();
+
+    expect(firstId).toBe("X1");
+    expect(secondId).toBe("X2");
+
+    advanceFrame();
+    let state = usePlayStore.getState();
+    expect(currentFrameOf(state)?.tokens.X1).toBeDefined();
+    expect(currentFrameOf(state)?.tokens.X2).toBeDefined();
+
+    removeDefender("X1");
+    state = usePlayStore.getState();
+    expect(state.play?.tokens.some((t) => t.id === "X1")).toBe(false);
+    expect(state.play?.tokens.some((t) => t.id === "X2")).toBe(true);
+    expect(currentFrameOf(state)?.tokens.X1).toBeUndefined();
+    expect(currentFrameOf(state)?.tokens.X2).toBeDefined();
+  });
 });
+

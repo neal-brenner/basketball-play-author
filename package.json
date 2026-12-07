@@ -1,11 +1,13 @@
 {
   "name": "basketball-play-author",
+  "homepage": "https://neal-brenner.github.io/basketball-play-author/",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:pages": "VITE_BASE_PATH=/basketball-play-author/ npm run build",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",

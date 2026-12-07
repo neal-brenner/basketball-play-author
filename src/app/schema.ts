@@ -3,14 +3,27 @@ import { z } from "zod";
 export const XYSchema = z.object({ x: z.number(), y: z.number() });
 export const IdSchema = z.string().min(1);
 
-export const PlayerKindSchema = z.enum(["P1","P2","P3","P4","P5"]);
-export const ArrowKindSchema = z.enum(["cut","dribble","screen","pass"]);
+export const PlayerKindSchema = z.enum([
+  "P1",
+  "P2",
+  "P3",
+  "P4",
+  "P5",
+  "X1",
+  "X2",
+  "X3",
+  "X4",
+  "X5",
+]);
+export const TokenTeamSchema = z.enum(["offense", "defense"]);
+export const ArrowKindSchema = z.enum(["cut", "dribble", "screen", "pass"]);
 export const CourtTypeSchema = z.enum(["half", "full"]);
 
 export const TokenSchema = z.object({
   id: IdSchema,
   kind: PlayerKindSchema,
   label: z.string().min(1),
+  team: TokenTeamSchema.optional(),
 });
 
 export const FrameSchema = z.object({

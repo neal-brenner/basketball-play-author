@@ -1,10 +1,11 @@
 import React from "react";
-import { Group, Circle, Text } from "react-konva";
+import { Group, Circle, Line, Text } from "react-konva";
 import type Konva from "konva";
 import { usePlayStore } from "../../app/store";
 import { registerTokenNode } from "../../features/tokens/tokenRegistry";
 import type { Id, Token, XY } from "../../app/types";
 import { BALL_RADIUS, TOKEN_RADIUS, ballPositionFor } from "../../features/tokens/tokenGeometry";
+import { isDefenderToken } from "../../features/tokens/tokenUtils";
 
 type TokenNodeProps = {
   token: Token;
@@ -24,7 +25,9 @@ const TokenNode: React.FC<TokenNodeProps> = ({ token, position, onDragEnd, onSel
   }, [token.id]);
 
   const radius = TOKEN_RADIUS;
+  const isDefender = isDefenderToken(token);
   const fill = "#2d6cdf";
+  const xArm = radius * 0.72;
 
   return (
     <Group
@@ -51,22 +54,86 @@ const TokenNode: React.FC<TokenNodeProps> = ({ token, position, onDragEnd, onSel
           radius={radius + 10}
           stroke="#f97316"
           strokeWidth={2}
-          opacity={0.6}
+          opacity={0.7}
         />
       )}
-      <Circle radius={radius} fill={fill} shadowBlur={2} />
-      <Text
-        text={token.label}
-        align="center"
-        verticalAlign="middle"
-        width={radius * 2}
-        height={radius * 2}
-        offsetX={radius}
-        offsetY={radius}
-        fontSize={16}
-        fill="#fff"
-        fontStyle="bold"
-      />
+      {isDefender ? (
+        <>
+          <Circle radius={radius} fill="rgba(255, 255, 255, 0.01)" />
+          <Line
+            points={[-xArm, -xArm, xArm, xArm]}
+            stroke="#ffffff"
+            strokeWidth={7.5}
+            lineCap="round"
+            opacity={0.85}
+            listening={false}
+          />
+          <Line
+            points={[xArm, -xArm, -xArm, xArm]}
+            stroke="#ffffff"
+            strokeWidth={7.5}
+            lineCap="round"
+            opacity={0.85}
+            listening={false}
+          />
+          <Line
+            points={[-xArm, -xArm, xArm, xArm]}
+            stroke="#dc2626"
+            strokeWidth={4.5}
+            lineCap="round"
+            shadowBlur={2}
+            shadowColor="rgba(15, 23, 42, 0.35)"
+            listening={false}
+          />
+          <Line
+            points={[xArm, -xArm, -xArm, xArm]}
+            stroke="#dc2626"
+            strokeWidth={4.5}
+            lineCap="round"
+            shadowBlur={2}
+            shadowColor="rgba(15, 23, 42, 0.35)"
+            listening={false}
+          />
+          <Circle
+            x={radius * 0.72}
+            y={radius * 0.72}
+            radius={7}
+            fill="#991b1b"
+            stroke="#ffffff"
+            strokeWidth={1}
+            listening={false}
+          />
+          <Text
+            text={token.label}
+            x={radius * 0.72 - 7}
+            y={radius * 0.72 - 7}
+            width={14}
+            height={14}
+            align="center"
+            verticalAlign="middle"
+            fontSize={10}
+            fill="#ffffff"
+            fontStyle="bold"
+            listening={false}
+          />
+        </>
+      ) : (
+        <>
+          <Circle radius={radius} fill={fill} shadowBlur={2} />
+          <Text
+            text={token.label}
+            align="center"
+            verticalAlign="middle"
+            width={radius * 2}
+            height={radius * 2}
+            offsetX={radius}
+            offsetY={radius}
+            fontSize={16}
+            fill="#fff"
+            fontStyle="bold"
+          />
+        </>
+      )}
     </Group>
   );
 };

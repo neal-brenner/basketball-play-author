@@ -3,12 +3,19 @@ import { immer } from "zustand/middleware/immer";
 import { nanoid } from "nanoid";
 import type Konva from "konva";
 import type { Draft } from "immer";
-import type { Play, Token, Frame, Id, XY, ArrowKind, CourtType, Arrow } from "./types";
+import type { Play, Token, Frame, Id, XY, ArrowKind, CourtType, Arrow, DefensePreset } from "./types";
 import { advanceFrame as computeNextFrame } from "../features/frames/frameEngine";
 import { buildPlayStepSpec, runPlayStep } from "../features/frames/playback";
 import { buildArrowPath } from "../features/arrows/arrowUtils";
 import { ensureFrameGraph, findFrameById, buildPathToFrame, collectPlaybackOrder } from "../features/frames/frameGraph";
 import { TOKEN_RADIUS } from "../features/tokens/tokenGeometry";
+import {
+  DEFENSE_KINDS,
+  computeDefensePresetPositions,
+  defaultSingleDefenderPosition,
+  isDefenderToken,
+  makeDefenderToken,
+} from "../features/tokens/tokenUtils";
 import { PlayCollectionSchema, PlaySchema, type PlayCollectionDTO } from "./schema";
 
 type PlayIndexEntry = { id: string; name: string; updatedAt: string };
@@ -19,6 +26,7 @@ type StoreState = {
   stageWidth: number;
   stageHeight: number;
   courtType: CourtType;
+  defensePreset: DefensePreset;
 
   play: Play | null;
   currentFrameIndex: number;
@@ -49,6 +57,12 @@ type StoreState = {
   setPossession: (id: Id | null) => void;
   setCurrentFrameNote: (note: string) => void;
   setCurrentFrameTitle: (title: string) => void;
+
+  // defenders
+  applyDefensePreset: (preset: DefensePreset) => void;
+  addDefender: () => Id | null;
+  removeDefender: (defenderId: Id) => void;
+  clearDefenders: () => void;
 
   // arrow authoring
   createArrow: (kind: ArrowKind, fromTokenId: Id) => void;
@@ -195,6 +209,7 @@ export const usePlayStore = create<StoreState>()(
     stageWidth: 1200,
     stageHeight: 760,
     courtType: "half",
+    defensePreset: "none",
 
     play: null,
     currentFrameIndex: 0,
@@ -231,7 +246,27 @@ export const usePlayStore = create<StoreState>()(
           s.play.courtType = type;
           if (s.play.frames.length === 1) {
             const frame = s.play.frames[0];
-            frame.tokens = defaultPositions(s.stageWidth, s.stageHeight, type);
+            const offensePositions = defaultPositions(s.stageWidth, s.stageHeight, type);
+            const nextTokens: Record<Id, XY> = { ...offensePositions };
+            const existingDefenders = s.play.tokens.filter(isDefenderToken);
+            if (existingDefenders.length > 0) {
+              const presetForLayout = s.defensePreset === "none" ? "man" : s.defensePreset;
+              const defPositions = computeDefensePresetPositions(
+                presetForLayout,
+                s.stageWidth,
+                s.stageHeight,
+                type,
+                offensePositions,
+              );
+              for (const defender of existingDefenders) {
+                const kind = defender.kind;
+                if (kind in defPositions) {
+                  const pos = defPositions[kind as keyof typeof defPositions];
+                  nextTokens[defender.id] = snap(pos, s.snapToGrid);
+                }
+              }
+            }
+            frame.tokens = nextTokens;
             frame.possession = frame.possession ?? s.play.possession;
           }
           markPlayDirty(s);
@@ -273,6 +308,7 @@ export const usePlayStore = create<StoreState>()(
         s.currentBranchPath = [frame0.id];
         s.selectedTokenId = null;
         s.selectedArrowId = null;
+        s.defensePreset = "none";
         s.hasUnsavedChanges = false;
       });
     },
@@ -368,6 +404,142 @@ export const usePlayStore = create<StoreState>()(
       });
     },
 
+    // ---- Defenders ----
+    applyDefensePreset(preset) {
+      set((s) => {
+        if (!s.play) return;
+        if (preset === "none") {
+          const defenderIds = new Set(s.play.tokens.filter(isDefenderToken).map((t) => t.id));
+          if (defenderIds.size === 0 && s.defensePreset === "none") return;
+          s.play.tokens = s.play.tokens.filter((t) => !defenderIds.has(t.id));
+          for (const frame of s.play.frames) {
+            for (const id of defenderIds) {
+              delete frame.tokens[id];
+            }
+          }
+          for (const [arrowId, arrow] of Object.entries(s.play.arrowsById)) {
+            if (defenderIds.has(arrow.from) || (arrow.toTokenId && defenderIds.has(arrow.toTokenId))) {
+              delete s.play.arrowsById[arrowId];
+              for (const frame of s.play.frames) {
+                frame.arrows = frame.arrows.filter((id) => id !== arrowId);
+              }
+              if (s.selectedArrowId === arrowId) {
+                s.selectedArrowId = null;
+              }
+            }
+          }
+          if (s.selectedTokenId && defenderIds.has(s.selectedTokenId)) {
+            s.selectedTokenId = null;
+          }
+          s.defensePreset = "none";
+          markPlayDirty(s);
+          return;
+        }
+
+        const index = clampFrameIndex(s.currentBranchPath, s.currentFrameIndex);
+        const frameId = s.currentBranchPath[index];
+        const activeFrame = getFrameById(s.play, frameId) ?? s.play.frames[0];
+        if (!activeFrame) return;
+
+        const positions = computeDefensePresetPositions(
+          preset,
+          s.stageWidth,
+          s.stageHeight,
+          s.courtType,
+          activeFrame.tokens,
+        );
+
+        for (const kind of DEFENSE_KINDS) {
+          const exists = s.play.tokens.some((t) => t.id === kind);
+          if (!exists) {
+            s.play.tokens.push(makeDefenderToken(kind));
+          }
+          const snapped = snap(positions[kind], s.snapToGrid);
+          activeFrame.tokens[kind] = snapped;
+          for (const frame of s.play.frames) {
+            if (frame.id !== activeFrame.id && !frame.tokens[kind]) {
+              frame.tokens[kind] = { x: snapped.x, y: snapped.y };
+            }
+          }
+        }
+
+        s.defensePreset = preset;
+        markPlayDirty(s);
+      });
+    },
+
+    addDefender() {
+      let addedId: Id | null = null;
+      set((s) => {
+        if (!s.play) return;
+        const existingIds = new Set(s.play.tokens.map((t) => t.id));
+        const nextKind = DEFENSE_KINDS.find((kind) => !existingIds.has(kind));
+        if (!nextKind) return;
+
+        const index = clampFrameIndex(s.currentBranchPath, s.currentFrameIndex);
+        const frameId = s.currentBranchPath[index];
+        const activeFrame = getFrameById(s.play, frameId) ?? s.play.frames[0];
+        if (!activeFrame) return;
+
+        const rawPos = defaultSingleDefenderPosition(
+          nextKind,
+          s.stageWidth,
+          s.stageHeight,
+          s.courtType,
+          activeFrame.tokens,
+        );
+        const snapped = snap(rawPos, s.snapToGrid);
+
+        s.play.tokens.push(makeDefenderToken(nextKind));
+        for (const frame of s.play.frames) {
+          if (!frame.tokens[nextKind]) {
+            frame.tokens[nextKind] = { x: snapped.x, y: snapped.y };
+          }
+        }
+
+        s.selectedTokenId = nextKind;
+        s.selectedArrowId = null;
+        addedId = nextKind;
+        markPlayDirty(s);
+      });
+      return addedId;
+    },
+
+    removeDefender(defenderId) {
+      set((s) => {
+        if (!s.play) return;
+        const token = s.play.tokens.find((t) => t.id === defenderId);
+        if (!token || !isDefenderToken(token)) return;
+
+        s.play.tokens = s.play.tokens.filter((t) => t.id !== defenderId);
+        for (const frame of s.play.frames) {
+          delete frame.tokens[defenderId];
+        }
+        for (const [arrowId, arrow] of Object.entries(s.play.arrowsById)) {
+          if (arrow.from === defenderId || arrow.toTokenId === defenderId) {
+            delete s.play.arrowsById[arrowId];
+            for (const frame of s.play.frames) {
+              frame.arrows = frame.arrows.filter((id) => id !== arrowId);
+            }
+            if (s.selectedArrowId === arrowId) {
+              s.selectedArrowId = null;
+            }
+          }
+        }
+        if (s.selectedTokenId === defenderId) {
+          s.selectedTokenId = null;
+        }
+        if (!s.play.tokens.some(isDefenderToken)) {
+          s.defensePreset = "none";
+        }
+        markPlayDirty(s);
+      });
+    },
+
+    clearDefenders() {
+      get().applyDefensePreset("none");
+    },
+
     // ---- Arrow authoring ----
     createArrow(kind, fromTokenId) {
       set((s) => {
@@ -432,8 +604,9 @@ export const usePlayStore = create<StoreState>()(
         if (arrow.kind === "pass") {
           const captureRadius = TOKEN_RADIUS * 1.2;
           const captureRadiusSq = captureRadius * captureRadius;
+          const defenderIds = new Set(s.play.tokens.filter(isDefenderToken).map((t) => t.id));
           for (const [tokenId, pos] of Object.entries(frame.tokens)) {
-            if (tokenId === arrow.from) continue;
+            if (tokenId === arrow.from || defenderIds.has(tokenId)) continue;
             const dx = pos.x - snapped.x;
             const dy = pos.y - snapped.y;
             const distSq = dx * dx + dy * dy;
@@ -843,6 +1016,7 @@ export const usePlayStore = create<StoreState>()(
           s.courtType = parsed.courtType ?? "half";
           s.selectedTokenId = null;
           s.selectedArrowId = null;
+          s.defensePreset = "none";
           const focusFrameId = rootPath.length ? rootPath[rootPath.length - 1] : rootFrame?.id;
           const firstFrame = focusFrameId ? getFrameById(parsed, focusFrameId) : rootFrame;
           s.play.possession = firstFrame?.possession ?? parsed.possession;

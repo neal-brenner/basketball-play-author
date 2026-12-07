@@ -4,6 +4,7 @@ import type { KonvaEventObject } from "konva/lib/Node";
 import { Stage, Layer } from "react-konva";
 import { usePlayStore } from "../app/store";
 import type { ArrowKind, XY } from "../app/types";
+import { isDefenderToken } from "../features/tokens/tokenUtils";
 import CourtLayer from "./layers/CourtLayer";
 import ArrowLayer, { ArrowOverlayLayer } from "./layers/ArrowLayer";
 import TokenLayer from "./layers/TokenLayer";
@@ -73,6 +74,7 @@ const StageCanvas: React.FC = () => {
   const setSelectedToken = usePlayStore((s) => s.setSelectedToken);
   const setSelectedArrow = usePlayStore((s) => s.setSelectedArrow);
   const createArrow = usePlayStore((s) => s.createArrow);
+  const removeDefender = usePlayStore((s) => s.removeDefender);
   const setStageRef = usePlayStore((s) => s.setStageRef);
 
   const hasWidth = width > 0;
@@ -94,13 +96,21 @@ const StageCanvas: React.FC = () => {
     return null;
   }, [play, currentFrame, selectedTokenId]);
 
-  const allowedArrowKinds = React.useMemo<ArrowKind[]>(() => {
-    if (!play || !selectedTokenId) return [];
-    const token = play.tokens.find((t) => t.id === selectedTokenId);
-    if (!token) return [];
-    const hasBall = play.possession === selectedTokenId;
-    return hasBall ? ["dribble", "pass"] : ["cut", "screen"];
+  const selectedToken = React.useMemo(() => {
+    if (!play || !selectedTokenId) return null;
+    return play.tokens.find((t) => t.id === selectedTokenId) ?? null;
   }, [play, selectedTokenId]);
+
+  const isSelectedDefender = selectedToken ? isDefenderToken(selectedToken) : false;
+
+  const allowedArrowKinds = React.useMemo<ArrowKind[]>(() => {
+    if (!play || !selectedToken) return [];
+    if (isDefenderToken(selectedToken)) {
+      return ["cut"];
+    }
+    const hasBall = play.possession === selectedToken.id;
+    return hasBall ? ["dribble", "pass"] : ["cut", "screen"];
+  }, [play, selectedToken]);
 
   const isInteractiveTarget = React.useCallback((node: Konva.Node | null) => {
     let current: Konva.Node | null = node;
@@ -134,10 +144,16 @@ const StageCanvas: React.FC = () => {
     const handleKey = (event: KeyboardEvent) => {
       const isEditing = isEditableElement(event.target);
       if ((event.key === "Delete" || event.key === "Backspace") && !isEditing) {
-        const { selectedArrowId, deleteArrow } = usePlayStore.getState();
-        if (selectedArrowId) {
+        const state = usePlayStore.getState();
+        if (state.selectedArrowId) {
           event.preventDefault();
-          deleteArrow(selectedArrowId);
+          state.deleteArrow(state.selectedArrowId);
+        } else if (state.selectedTokenId && state.play) {
+          const selected = state.play.tokens.find((t) => t.id === state.selectedTokenId);
+          if (selected && isDefenderToken(selected)) {
+            event.preventDefault();
+            state.removeDefender(selected.id);
+          }
         }
       }
       if (event.key === "Escape" && !isEditing) {
@@ -215,9 +231,19 @@ const StageCanvas: React.FC = () => {
                   onClick={() => selectedTokenId && createArrow(kind, selectedTokenId)}
                   title={arrowFromSelected ? "Delete the existing arrow to add a new one" : undefined}
                 >
-                  {ARROW_LABELS[kind]}
+                  {isSelectedDefender && kind === "cut" ? "Move" : ARROW_LABELS[kind]}
                 </button>
               ))}
+              {isSelectedDefender && selectedTokenId && (
+                <button
+                  type="button"
+                  onClick={() => removeDefender(selectedTokenId)}
+                  title="Remove this defender from the diagram"
+                  style={{ borderColor: "#7f1d1d", color: "#fca5a5" }}
+                >
+                  Remove X
+                </button>
+              )}
             </div>
           )}
         </>

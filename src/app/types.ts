@@ -1,15 +1,20 @@
 export type Id = string;
 export type XY = { x: number; y: number };
 
-export type PlayerKind = "P1" | "P2" | "P3" | "P4" | "P5";
+export type OffenseKind = "P1" | "P2" | "P3" | "P4" | "P5";
+export type DefenseKind = "X1" | "X2" | "X3" | "X4" | "X5";
+export type PlayerKind = OffenseKind | DefenseKind;
+export type TokenTeam = "offense" | "defense";
 export type ArrowKind = "cut" | "dribble" | "screen" | "pass";
 
 export type CourtType = "half" | "full";
+export type DefensePreset = "none" | "man" | "2-3" | "1-3-1" | "3-2" | "1-2-2";
 
 export type Token = {
   id: Id; // stable across frames
   kind: PlayerKind;
-  label: string; // "1".."5" or "●"
+  label: string; // "1".."5" (offense) or "1".."5" rendered as X (defense)
+  team?: TokenTeam;
 };
 
 export type Frame = {
